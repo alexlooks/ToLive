@@ -1,0 +1,269 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 71;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A00100000000000000000001 /* ToLiveiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000001 /* ToLiveiOSApp.swift */; };
+		A00100000000000000000002 /* ToLiveiOSView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000002 /* ToLiveiOSView.swift */; };
+		A00100000000000000000003 /* VideoTransferable.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000003 /* VideoTransferable.swift */; };
+		A00100000000000000000004 /* LivePhotoWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000004 /* LivePhotoWriter.swift */; };
+		A00100000000000000000006 /* AppLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000008 /* AppLanguage.swift */; };
+		A00100000000000000000007 /* ToLiveRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000009 /* ToLiveRootView.swift */; };
+		A00100000000000000000008 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000010 /* PrivacyInfo.xcprivacy */; };
+		A00100000000000000000009 /* WallpaperMetadata.mov in Resources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000011 /* WallpaperMetadata.mov */; };
+		A00100000000000000000005 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00200000000000000000007 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A00200000000000000000001 /* ToLiveiOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToLiveiOSApp.swift; sourceTree = "<group>"; };
+		A00200000000000000000002 /* ToLiveiOSView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToLiveiOSView.swift; sourceTree = "<group>"; };
+		A00200000000000000000003 /* VideoTransferable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTransferable.swift; sourceTree = "<group>"; };
+		A00200000000000000000004 /* LivePhotoWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePhotoWriter.swift; sourceTree = "<group>"; };
+		A00200000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A00200000000000000000006 /* ToLive.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ToLive.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00200000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A00200000000000000000008 /* AppLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLanguage.swift; sourceTree = "<group>"; };
+		A00200000000000000000009 /* ToLiveRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToLiveRootView.swift; sourceTree = "<group>"; };
+		A00200000000000000000010 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		A00200000000000000000011 /* WallpaperMetadata.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = WallpaperMetadata.mov; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A00300000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A00400000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				A00400000000000000000002 /* iOS */,
+				A00400000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A00400000000000000000002 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				A00200000000000000000001 /* ToLiveiOSApp.swift */,
+				A00200000000000000000002 /* ToLiveiOSView.swift */,
+				A00200000000000000000003 /* VideoTransferable.swift */,
+				A00200000000000000000004 /* LivePhotoWriter.swift */,
+				A00200000000000000000005 /* Info.plist */,
+				A00200000000000000000007 /* Assets.xcassets */,
+				A00200000000000000000008 /* AppLanguage.swift */,
+				A00200000000000000000009 /* ToLiveRootView.swift */,
+				A00200000000000000000010 /* PrivacyInfo.xcprivacy */,
+				A00200000000000000000011 /* WallpaperMetadata.mov */,
+			);
+			path = iOS;
+			sourceTree = "<group>";
+		};
+		A00400000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A00200000000000000000006 /* ToLive.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A00500000000000000000001 /* ToLiveiOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A00600000000000000000001 /* Build configuration list for PBXNativeTarget "ToLiveiOS" */;
+			buildPhases = (
+				A00300000000000000000002 /* Sources */,
+				A00300000000000000000001 /* Frameworks */,
+				A00300000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ToLiveiOS;
+			productName = ToLive;
+			productReference = A00200000000000000000006 /* ToLive.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A00700000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					A00500000000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+				};
+			};
+			buildConfigurationList = A00600000000000000000002 /* Build configuration list for PBXProject "ToLiveiOS" */;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = A00400000000000000000001;
+			productRefGroup = A00400000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A00500000000000000000001 /* ToLiveiOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A00300000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00100000000000000000005 /* Assets.xcassets in Resources */,
+				A00100000000000000000008 /* PrivacyInfo.xcprivacy in Resources */,
+				A00100000000000000000009 /* WallpaperMetadata.mov in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A00300000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00100000000000000000001 /* ToLiveiOSApp.swift in Sources */,
+				A00100000000000000000002 /* ToLiveiOSView.swift in Sources */,
+				A00100000000000000000003 /* VideoTransferable.swift in Sources */,
+				A00100000000000000000004 /* LivePhotoWriter.swift in Sources */,
+				A00100000000000000000006 /* AppLanguage.swift in Sources */,
+				A00100000000000000000007 /* ToLiveRootView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A00800000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		A00800000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		A00800000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Q7T629A6D6;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iOS/Info.plist;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.iamlook.tolive;
+				PRODUCT_NAME = ToLive;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A00800000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Q7T629A6D6;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iOS/Info.plist;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.iamlook.tolive;
+				PRODUCT_NAME = ToLive;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A00600000000000000000001 /* Build configuration list for PBXNativeTarget "ToLiveiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A00800000000000000000003 /* Debug */,
+				A00800000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A00600000000000000000002 /* Build configuration list for PBXProject "ToLiveiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A00800000000000000000001 /* Debug */,
+				A00800000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A00700000000000000000001 /* Project object */;
+}

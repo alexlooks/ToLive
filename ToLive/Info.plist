@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>ToLive</string>
+    <key>CFBundleExecutable</key>
+    <string>ToLive</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.tolive.app</string>
+    <key>CFBundleName</key>
+    <string>ToLive</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>ToLive 需要将转换完成的 Live Photo 保存到你的照片图库。</string>
+</dict>
+</plist>

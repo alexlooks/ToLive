@@ -1,0 +1,28 @@
+# Xcode and Swift build products
+.build/
+DerivedData/
+build/
+
+# Local Xcode state
+*.xcuserstate
+xcuserdata/
+
+# Local diagnostics and device probes
+.crash-log.*
+.device-probe.*
+
+# macOS metadata
+.DS_Store
+
+# Apple signing material — never commit these
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.cer
+*.key
+*.私钥
+
+# Local/generated web bundles unrelated to the app
+/projects-*.js
+/project-list-page-*.js
+/subscription-gate.js
