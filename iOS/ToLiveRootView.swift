@@ -96,23 +96,29 @@ private struct DiscoverView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        ZStack {
-            AppBackground()
-            VStack(spacing: 18) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 38, weight: .semibold))
-                    .foregroundStyle(AppTheme.accent(for: colorScheme))
-                    .frame(width: 84, height: 84)
-                    .background(AppTheme.surface(for: colorScheme), in: Circle())
-                Text(language.t("discover_title"))
-                    .font(.title2.weight(.bold))
-                Text(language.t("discover_detail"))
-                    .font(.subheadline)
-                    .foregroundStyle(AppTheme.secondary(for: colorScheme))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 42)
+        NavigationStack {
+            List {
+                NavigationLink {
+                    ScreenCalibrationView(language: language)
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(AppTheme.accent(for: colorScheme))
+                            .frame(width: 44, height: 44)
+                            .background(AppTheme.accent(for: colorScheme).opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(language.t("calibrate")).font(.headline)
+                            Text(language.t("calibration_detail"))
+                                .font(.subheadline)
+                                .foregroundStyle(AppTheme.secondary(for: colorScheme))
+                        }
+                    }.padding(.vertical, 6)
+                }
             }
-            .foregroundStyle(AppTheme.primary(for: colorScheme))
+            .scrollContentBackground(.hidden)
+            .background(AppBackground())
+            .navigationTitle(language.t("discover"))
         }
     }
 }

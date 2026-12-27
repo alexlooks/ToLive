@@ -20,24 +20,142 @@ private enum WallpaperPlaybackSpeed: Double, CaseIterable, Identifiable {
     }
 }
 
+private struct WallpaperSettings: DynamicProperty {
+    @AppStorage("wallpaper.speed") var speedValue = 1.0
+    @AppStorage("wallpaper.debug") var debug = false
+    @AppStorage("wallpaper.focus") var useMotionWindow = false
+    @AppStorage("wallpaper.autoAlign") var autoAlign = true
+    @AppStorage("wallpaper.fps") var outputFPS = 10
+    @AppStorage("wallpaper.coverMS") var coverMS = 1500
+    @AppStorage("wallpaper.start") var startSeconds = 0.0
+    @AppStorage("wallpaper.end") var endSeconds = 1.5
+
+    var speed: WallpaperPlaybackSpeed { WallpaperPlaybackSpeed(rawValue: speedValue) ?? .normal }
+    var timing: WallpaperTiming { WallpaperTiming(fps: outputFPS, coverMilliseconds: coverMS) }
+    var motionStart: Int {
+        min(timing.fps * 2 - 2, max(0, Int((startSeconds * Double(timing.fps)).rounded())))
+    }
+    var motionEnd: Int {
+        min(timing.fps * 2 - 1, max(motionStart + 1, Int((endSeconds * Double(timing.fps)).rounded())))
+    }
+
+
+    var window: ClosedRange<Int>? {
+        if useMotionWindow { return motionStart...motionEnd }
+        return autoAlign ? timing.estimatedWindow : nil
+    }
+
+    func reset() {
+        autoAlign = true
+        speedValue = 1
+        debug = false
+        useMotionWindow = false
+        outputFPS = 10
+        coverMS = 1500
+        startSeconds = 0
+        endSeconds = 1.5
+    }
+}
+
+struct ScreenCalibrationView: View {
+    let language: AppLanguage
+    private var settings = WallpaperSettings()
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(language.t("debug_overlay"), isOn: settings.$debug)
+                Text(language.t("test_help")).font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
+                Text(language.t("wallpaper_speed"))
+                Picker(language.t("wallpaper_speed"), selection: settings.$speedValue) {
+                    ForEach(WallpaperPlaybackSpeed.allCases) { speed in
+                        Text(speed.label).tag(speed.rawValue)
+                    }
+                }.pickerStyle(.segmented)
+                Text(language.t("wallpaper_speed_hint")).font(.footnote).foregroundStyle(.secondary)
+            }
+            timingControls
+            Section {
+                Button(language.t("reset_wallpaper")) { settings.reset() }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(AppBackground())
+        .navigationTitle(language.t("calibrate"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private var timingControls: some View {
+        Section {
+            Picker(language.t("output_fps"), selection: settings.$outputFPS) {
+                ForEach(WallpaperTiming.rates, id: \.self) { fps in
+                    Text("\(fps) fps" + (fps < 24 ? " · " + language.t("experimental") : "")).tag(fps)
+                }
+            }.pickerStyle(.menu)
+            LabeledContent(language.t("cover_position"),
+                           value: String(format: "#%03d · %.3f s", settings.timing.coverFrame, settings.timing.coverTime.seconds))
+            Picker(language.t("cover_position"), selection: settings.$coverMS) {
+                ForEach(WallpaperTiming.covers, id: \.self) { ms in Text(timeText(Double(ms) / 1000)).tag(ms) }
+            }.pickerStyle(.segmented)
+            Text(language.t("cover_help")).font(.footnote)
+        }
+        Section {
+            if !settings.useMotionWindow {
+                Toggle(language.t("auto_align"), isOn: settings.$autoAlign)
+                if settings.autoAlign {
+                    let range = settings.timing.estimatedWindow
+                    LabeledContent(language.t("estimate"), value: String(format: "#%03d – #%03d", range.lowerBound, range.upperBound))
+                    Text(language.t("align_help")).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            Toggle(language.t("focus_motion"), isOn: settings.$useMotionWindow)
+            if settings.useMotionWindow {
+                Stepper("\(language.t("first_frame"))  #\(settings.motionStart)", value: Binding(
+                    get: { settings.motionStart }, set: { settings.startSeconds = Double($0) / Double(settings.timing.fps) }
+                ), in: 0...(settings.motionEnd - 1))
+                Stepper("\(language.t("last_frame"))  #\(settings.motionEnd)", value: Binding(
+                    get: { settings.motionEnd }, set: { settings.endSeconds = Double($0) / Double(settings.timing.fps) }
+                ), in: (settings.motionStart + 1)...(settings.timing.fps * 2 - 1))
+                Text(language.t("focus_help")).font(.footnote)
+            }
+        }
+    }
+
+
+    private func timeText(_ value: TimeInterval) -> String {
+        let number = String(format: "%.1f", value)
+        switch language {
+        case .simplifiedChinese: return "\(number) 秒"
+        case .english: return "\(number)s"
+        case .japanese: return "\(number)秒"
+        case .korean: return "\(number)초"
+        }
+    }
+
+
+}
+
 struct ToLiveiOSView: View {
     @AppStorage("appLanguage") private var languageCode = AppLanguage.simplifiedChinese.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @State private var pickerItem: PhotosPickerItem?
     @State private var selectedVideo: VideoTransferable?
     @State private var duration: TimeInterval = 0
+    @State private var sourceFPS = ""
     @State private var clipDuration = 3.0
     @State private var clipStartTime = 0.0
-    // 1.5× gives a more lively default while preserving the verified
-    // two-second / 60 fps wallpaper container.
-    @State private var wallpaperSpeed: WallpaperPlaybackSpeed = .oneAndHalf
+    // Playback speed controls source length independently of output frame rate.
+    private var settings = WallpaperSettings()
+    private var wallpaperSpeed: WallpaperPlaybackSpeed { settings.speed }
     @State private var previewPlayer: AVPlayer?
     @State private var previewLoopObserver: Any?
     @State private var thumbnails: [UIImage] = []
     @State private var isScrubbing = false
+    @State private var showLockPreview = true
     @State private var lastScrubTime = -Double.infinity
     @State private var phase: Phase = .ready
-
     private let writer = LivePhotoWriter()
 
     private var language: AppLanguage {
@@ -52,14 +170,15 @@ struct ToLiveiOSView: View {
         ZStack {
             AppBackground()
 
-            VStack(alignment: .leading, spacing: 28) {
-                header
-                content
-                Spacer(minLength: 0)
-                actionButtons
-                statusLine
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    header
+                    content
+                    actionButtons
+                    statusLine
+                }
+                .padding(20)
             }
-            .padding(24)
             .foregroundStyle(AppTheme.primary(for: colorScheme))
             .allowsHitTesting(!phase.isWorking)
 
@@ -73,11 +192,14 @@ struct ToLiveiOSView: View {
             guard let item else { return }
             Task { await loadVideo(item) }
         }
-        .onChange(of: wallpaperSpeed) { _, speed in
-            let maximum = min(duration, speed.rawValue * 2)
-            clipDuration = min(clipDuration, maximum)
-            clipStartTime = min(clipStartTime, max(0, duration - clipDuration))
+        .onChange(of: wallpaperSpeed) { old, speed in
+            let maximum = min(max(0, duration - clipStartTime), speed.rawValue * 2)
+            clipDuration = clipDuration >= old.rawValue * 2 - 0.001 ? maximum : min(clipDuration, maximum)
             updatePreviewRange()
+        }
+        .onChange(of: lockPreviewActive) { _, _ in updatePreviewRange() }
+        .onAppear {
+            if previewLoopObserver == nil, let selectedVideo { configurePreview(url: selectedVideo.url) }
         }
         .onDisappear { removePreviewLoopObserver() }
     }
@@ -120,7 +242,7 @@ struct ToLiveiOSView: View {
                         Text(selectedVideo.url.lastPathComponent)
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
-                        Text("\(language.t("original")) \(timeText(duration))")
+                        Text("\(language.t("original")) \(timeText(duration))\(sourceFPS)")
                             .font(.caption)
                             .foregroundStyle(AppTheme.secondary(for: colorScheme))
                     }
@@ -142,18 +264,31 @@ struct ToLiveiOSView: View {
                 if let previewPlayer {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Label(language.t("preview"), systemImage: "livephoto")
-                                .font(.subheadline.weight(.semibold))
+                            if settings.window != nil {
+                                Button { showLockPreview.toggle() } label: {
+                                    Label(language.t(showLockPreview ? "lock_preview" : "preview"), systemImage: "arrow.triangle.2.circlepath")
+                                }.font(.subheadline.weight(.semibold))
+                            } else {
+                                Label(language.t("preview"), systemImage: "livephoto").font(.subheadline.weight(.semibold))
+                            }
                             Spacer()
                             Text("\(timeText(clipStartTime)) – \(timeText(clipStartTime + clipDuration))")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(AppTheme.accent(for: colorScheme))
                         }
-                        VideoPlayer(player: previewPlayer)
+                        ZStack {
+                            VideoPlayer(player: previewPlayer)
+                            if lockPreviewActive, !isScrubbing, let window = settings.window {
+                                LockPreview(clip: PreviewKey(url: selectedVideo.url, start: clipStartTime,
+                                    length: clipDuration, window: window, fps: settings.timing.fps),
+                                    onFailure: { showLockPreview = false })
+                            }
+                        }
                             .frame(height: 190)
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                             .overlay(alignment: .bottomTrailing) {
                                 Text(language.t("loop"))
+                                    .foregroundStyle(.white)
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 5)
@@ -188,26 +323,6 @@ struct ToLiveiOSView: View {
                         .foregroundStyle(AppTheme.secondary(for: colorScheme))
                         .padding(.top, 6)
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(language.t("wallpaper_speed"))
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text(language.t("wallpaper_speed_detail"))
-                                .font(.caption)
-                                .foregroundStyle(detailForeground)
-                        }
-                        Picker(language.t("wallpaper_speed"), selection: $wallpaperSpeed) {
-                            ForEach(WallpaperPlaybackSpeed.allCases) { speed in
-                                Text(speed.label).tag(speed)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        Text(language.t("wallpaper_speed_hint"))
-                            .font(.caption2)
-                            .foregroundStyle(detailForeground)
-                    }
-                    .padding(.top, 4)
                 }
             }
         } else {
@@ -235,6 +350,11 @@ struct ToLiveiOSView: View {
         VStack(spacing: 10) {
             exportButton(mode: .livePhoto, isPrimary: false)
             exportButton(mode: .wallpaper, isPrimary: true)
+            if settings.debug {
+                Label(language.t("debug_overlay"), systemImage: "timer")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.accent(for: colorScheme))
+            }
             Text(language.t("wallpaper_hint"))
                 .font(.caption2)
                 .foregroundStyle(AppTheme.secondary(for: colorScheme))
@@ -301,9 +421,17 @@ struct ToLiveiOSView: View {
             guard let video else { throw iOSLivePhotoError.noVideoTrack }
             let asset = AVURLAsset(url: video.url)
             let assetDuration = try await asset.load(.duration).seconds
+            guard assetDuration.isFinite, assetDuration > 0 else { throw iOSLivePhotoError.noVideoTrack }
+            // Nominal rate is for display only. Export uses individual presentation timestamps.
+            let videoTrack = try? await asset.loadTracks(withMediaType: .video).first
+            if let fps = try? await videoTrack?.load(.nominalFrameRate), fps.isFinite, fps > 0 {
+                sourceFPS = " · " + fps.formatted(.number.precision(.fractionLength(0...3))) + " fps"
+            } else {
+                sourceFPS = ""
+            }
             selectedVideo = video
             duration = assetDuration
-            clipDuration = min(wallpaperSpeed.rawValue * 2, max(1, assetDuration))
+            clipDuration = min(wallpaperSpeed.rawValue * 2, assetDuration)
             clipStartTime = 0
             configurePreview(url: video.url)
             thumbnails = makeThumbnails(for: asset, duration: assetDuration)
@@ -315,6 +443,10 @@ struct ToLiveiOSView: View {
 
     private func makeLivePhoto(mode: LivePhotoExportMode) {
         guard let selectedVideo else { return }
+        let calibration = mode == .wallpaper && settings.debug
+        let timing = settings.timing
+        let motionWindow = settings.window
+        let speed = wallpaperSpeed.rawValue
         phase = .converting
         Task {
             do {
@@ -323,7 +455,10 @@ struct ToLiveiOSView: View {
                     startTime: clipStartTime,
                     duration: clipDuration,
                     mode: mode,
-                    wallpaperSpeed: mode == .wallpaper ? wallpaperSpeed.rawValue : 1
+                    wallpaperSpeed: mode == .wallpaper ? speed : 1,
+                    motionWindow: motionWindow,
+                    timing: timing,
+                    calibration: calibration
                 )
                 phase = .saving
                 try await writer.saveToPhotoLibrary(resources)
@@ -349,22 +484,12 @@ struct ToLiveiOSView: View {
         let player = AVPlayer(url: url)
         player.actionAtItemEnd = .none
         previewPlayer = player
-        previewLoopObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(value: 1, timescale: 20),
-            queue: .main
-        ) { _ in
+        previewLoopObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem, queue: .main
+        ) { [weak player] _ in
             Task { @MainActor in
-                guard !isScrubbing,
-                      let currentPlayer = previewPlayer,
-                      currentPlayer.rate > 0,
-                      currentPlayer.currentTime().seconds >= clipStartTime + clipDuration - 0.05 else {
-                    return
-                }
-                currentPlayer.seek(
-                    to: CMTime(seconds: clipStartTime, preferredTimescale: 600),
-                    toleranceBefore: .zero,
-                    toleranceAfter: .zero
-                )
+                guard let player, previewPlayer === player, previewLoopObserver != nil else { return }
+                updatePreviewRange()
             }
         }
         updatePreviewRange()
@@ -386,17 +511,22 @@ struct ToLiveiOSView: View {
                            toleranceBefore: tolerance, toleranceAfter: tolerance)
     }
 
+    private var lockPreviewActive: Bool { showLockPreview && settings.window != nil }
+
     private func updatePreviewRange() {
-        guard !isScrubbing, let previewPlayer else { return }
+        guard previewLoopObserver != nil, !isScrubbing, let previewPlayer else { return }
         let start = CMTime(seconds: clipStartTime, preferredTimescale: 600)
-        previewPlayer.currentItem?.forwardPlaybackEndTime = .invalid
+        previewPlayer.currentItem?.forwardPlaybackEndTime = CMTime(seconds: clipStartTime + clipDuration, preferredTimescale: 60000)
+        previewPlayer.defaultRate = Float(wallpaperSpeed.rawValue)
         previewPlayer.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero)
-        previewPlayer.play()
+        if lockPreviewActive { previewPlayer.pause(); return }
+        previewPlayer.playImmediately(atRate: Float(wallpaperSpeed.rawValue))
     }
 
     private func removePreviewLoopObserver() {
         if let previewLoopObserver, let previewPlayer {
-            previewPlayer.removeTimeObserver(previewLoopObserver)
+            previewPlayer.pause()
+            NotificationCenter.default.removeObserver(previewLoopObserver)
             self.previewLoopObserver = nil
         }
     }
@@ -416,6 +546,63 @@ struct ToLiveiOSView: View {
             }
         }
         return result
+    }
+}
+
+private struct PreviewKey: Equatable {
+    let url: URL
+    let start: Double
+    let length: Double
+    let window: ClosedRange<Int>
+    let fps: Int
+}
+
+private struct LockPreview: View {
+    let clip: PreviewKey
+    let onFailure: () -> Void
+    @State private var frame: CGImage?
+
+    var body: some View {
+        Color.black.overlay {
+            if let frame {
+                Image(decorative: frame, scale: 1).resizable().scaledToFill()
+                    .frame(width: 190 * 9 / 16, height: 190).clipped()
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .task(id: clip) {
+            frame = nil
+            do {
+                // Decode only the small visible region after a drag has ended.
+                try await Task.sleep(for: .milliseconds(120))
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: clip.url))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 680, height: 384)
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+                let start = CMTime(seconds: clip.start, preferredTimescale: 600)
+                var images: [CGImage] = []
+                for index in clip.window {
+                    try Task.checkCancellation()
+                    let offset = WallpaperTiming.sourceOffset(frame: index, window: clip.window, length: clip.length)
+                    let time = CMTimeAdd(start, CMTime(seconds: offset, preferredTimescale: 60000))
+                    let image = try await generator.image(at: time).image
+                    try Task.checkCancellation()
+                    if images.isEmpty { frame = image }
+                    images.append(image)
+                }
+                while !Task.isCancelled {
+                    for image in images {
+                        frame = image
+                        try await Task.sleep(for: .seconds(1.0 / Double(clip.fps)))
+                    }
+                    try await Task.sleep(for: .milliseconds(550))
+                }
+            } catch {
+                if !Task.isCancelled { onFailure() }
+            }
+        }
     }
 }
 

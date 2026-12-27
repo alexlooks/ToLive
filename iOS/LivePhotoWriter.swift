@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 import Photos
@@ -43,19 +44,45 @@ enum iOSLivePhotoError: LocalizedError {
     }
 }
 
+struct WallpaperTiming: Sendable {
+    static let rates = [10, 12, 15, 20, 24, 30, 60]
+    static let covers = [500, 1000, 1500]
+    let fps: Int
+    let coverMilliseconds: Int
+    var duration: CMTime { CMTime(value: Int64(2 * fps), timescale: Int32(fps)) }
+    // At 15 fps a half-second falls between frames. Use the frame visible
+    // at that instant for both the JPEG and the still-image-time marker.
+    var coverFrame: Int { fps * coverMilliseconds / 1000 }
+    var coverTime: CMTime { CMTime(value: Int64(coverFrame), timescale: Int32(fps)) }
+    // Empirical estimate from wake tests, not an iOS playback guarantee.
+    var estimatedWindow: ClosedRange<Int> { max(0, coverFrame - 13)...coverFrame }
+
+    static func sourceOffset(frame: Int, window: ClosedRange<Int>, length: Double) -> Double {
+        let span = max(1, window.upperBound - window.lowerBound)
+        let elapsed = min(span, max(0, frame - window.lowerBound))
+        // The right edge of the trim range is exclusive.
+        return Double(elapsed) / Double(span) * max(0, length - 1.0 / 60000)
+    }
+
+    init(fps: Int = 60, coverMilliseconds: Int = 500) {
+        self.fps = Self.rates.contains(fps) ? fps : 60
+        self.coverMilliseconds = Self.covers.contains(coverMilliseconds) ? coverMilliseconds : 500
+    }
+}
+
 // This type has no mutable stored state. Its work is intentionally performed
 // off the main actor because Photos invokes its transaction block on a private
 // serial queue.
 final class LivePhotoWriter: @unchecked Sendable {
-    // 120 complete frames at 60 fps: exactly two seconds. This is the
-    // longest format verified to remain selectable as a moving wallpaper.
-    private let wallpaperDuration = CMTime(value: 120, timescale: 60)
     func createResources(
         from inputURL: URL,
         startTime: TimeInterval,
         duration: TimeInterval,
         mode: LivePhotoExportMode,
-        wallpaperSpeed: Double = 1
+        wallpaperSpeed: Double = 1,
+        motionWindow: ClosedRange<Int>? = nil,
+        timing: WallpaperTiming = WallpaperTiming(),
+        calibration: Bool = false
     ) async throws -> iOSLivePhotoResources {
         let asset = AVURLAsset(url: inputURL)
         guard try await !asset.loadTracks(withMediaType: .video).isEmpty else {
@@ -70,27 +97,30 @@ final class LivePhotoWriter: @unchecked Sendable {
         let videoURL = folder.appending(path: "IMG_\(identifier).mov")
         let timeRange = CMTimeRange(
             start: CMTime(seconds: max(0, startTime), preferredTimescale: 600),
-            duration: CMTime(seconds: min(mode.maximumDuration, max(1, duration)), preferredTimescale: 600)
+            duration: CMTime(seconds: min(mode.maximumDuration, max(mode == .wallpaper ? 0 : 1, duration)), preferredTimescale: 60000)
         )
 
         if mode == .wallpaper {
+            if let window = motionWindow {
+                guard window.lowerBound >= 0, window.lowerBound < window.upperBound,
+                      window.upperBound < timing.fps * 2 else { throw iOSLivePhotoError.cannotExport }
+            }
             let normalizedURL = folder.appending(path: "normalized.mov")
             defer { try? FileManager.default.removeItem(at: normalizedURL) }
             try await normalizeWallpaper(
                 asset: asset,
                 range: timeRange,
                 playbackSpeed: wallpaperSpeed,
+                wallpaperDuration: timing.duration,
+                motionWindow: motionWindow,
+                calibration: calibration,
                 output: normalizedURL
             )
             let normalized = AVURLAsset(url: normalizedURL)
             let normalizedRange = CMTimeRange(start: .zero, duration: try await normalized.load(.duration))
-            try await exportVideo(asset: normalized, timeRange: normalizedRange, identifier: identifier, outputURL: videoURL, mode: mode)
-            guard let templateURL = Bundle.main.url(forResource: "WallpaperMetadata", withExtension: "mov") else {
-                throw iOSLivePhotoError.cannotExport
-            }
-            let templateDuration = try await AVURLAsset(url: templateURL).load(.duration).seconds
-            guard templateDuration.isFinite, templateDuration > 0.5 else { throw iOSLivePhotoError.cannotExport }
-            try await makeCover(asset: normalized, timeRange: normalizedRange, identifier: identifier, outputURL: imageURL, coverTime: CMTime(seconds: 0.5, preferredTimescale: 600))
+            guard normalizedRange.duration == timing.duration else { throw iOSLivePhotoError.cannotExport }
+            try await exportVideo(asset: normalized, timeRange: normalizedRange, identifier: identifier, outputURL: videoURL, mode: mode, timing: timing)
+            try await makeCover(asset: normalized, timeRange: normalizedRange, identifier: identifier, outputURL: imageURL, coverTime: timing.coverTime)
         } else {
             try await exportVideo(asset: asset, timeRange: timeRange, identifier: identifier, outputURL: videoURL, mode: mode)
             try await makeCover(asset: asset, timeRange: timeRange, identifier: identifier, outputURL: imageURL)
@@ -102,28 +132,20 @@ final class LivePhotoWriter: @unchecked Sendable {
         asset: AVAsset,
         range: CMTimeRange,
         playbackSpeed: Double,
+        wallpaperDuration: CMTime,
+        motionWindow: ClosedRange<Int>?,
+        calibration: Bool,
         output: URL
     ) async throws {
         guard let source = try await asset.loadTracks(withMediaType: .video).first else {
             throw iOSLivePhotoError.noVideoTrack
         }
-        let composition = AVMutableComposition()
-        guard let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+        let speed = min(2, max(1, playbackSpeed))
+        let available = try await source.load(.timeRange)
+        let selected = CMTimeRangeGetIntersection(range, otherRange: available)
+        guard selected.duration.seconds.isFinite, selected.duration.seconds > 0 else {
             throw iOSLivePhotoError.cannotExport
         }
-        let available = try await asset.load(.duration)
-        let requestedSourceDuration = CMTimeMultiplyByFloat64(
-            wallpaperDuration,
-            multiplier: min(2, max(1, playbackSpeed))
-        )
-        let requestedEnd = CMTimeAdd(range.start, requestedSourceDuration)
-        let end = CMTimeMinimum(CMTimeMinimum(CMTimeRangeGetEnd(range), requestedEnd), available)
-        let selected = CMTimeRange(start: range.start, end: end)
-        guard selected.duration.seconds > 0 else { throw iOSLivePhotoError.cannotExport }
-        try track.insertTimeRange(selected, of: source, at: .zero)
-        // Preserve the selected action and retime metadata to match the output.
-        let targetDuration = wallpaperDuration
-        track.scaleTimeRange(CMTimeRange(start: .zero, duration: selected.duration), toDuration: targetDuration)
         let size = try await source.load(.naturalSize)
         let transform = try await source.load(.preferredTransform)
         let bounds = CGRect(origin: .zero, size: size).applying(transform)
@@ -133,20 +155,121 @@ final class LivePhotoWriter: @unchecked Sendable {
             .concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
             .concatenating(CGAffineTransform(translationX: (1080 - bounds.width * scale) / 2, y: (1920 - bounds.height * scale) / 2))
-        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
-        layer.setTransform(fitted, at: .zero)
-        let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = CMTimeRange(start: .zero, duration: targetDuration)
-        instruction.layerInstructions = [layer]
-        let videoComposition = AVMutableVideoComposition()
-        videoComposition.renderSize = CGSize(width: 1080, height: 1920)
-        videoComposition.frameDuration = CMTime(value: 1, timescale: 60)
-        videoComposition.instructions = [instruction]
-        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHEVCHighestQuality) else {
-            throw iOSLivePhotoError.cannotExport
+        // Sample by presentation time, including variable-frame-rate sources.
+        // Keep only two decoded frames in memory and restart for short selections.
+        func openReader() throws -> (AVAssetReader, AVAssetReaderTrackOutput) {
+            let reader = try AVAssetReader(asset: asset)
+            let frames = AVAssetReaderTrackOutput(track: source, outputSettings: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            ])
+            reader.timeRange = selected
+            guard reader.canAdd(frames) else { throw iOSLivePhotoError.cannotExport }
+            reader.add(frames)
+            guard reader.startReading() else { throw reader.error ?? iOSLivePhotoError.cannotExport }
+            return (reader, frames)
         }
-        exporter.videoComposition = videoComposition
-        try await exporter.export(to: output, as: .mov)
+        let writer = try AVAssetWriter(outputURL: output, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: 1080, AVVideoHeightKey: 1920,
+            AVVideoCompressionPropertiesKey: [AVVideoExpectedSourceFrameRateKey: Int(wallpaperDuration.timescale),
+                                               AVVideoAllowFrameReorderingKey: false,
+                                               AVVideoAverageBitRateKey: 16_000_000]
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,
+            sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 1080, kCVPixelBufferHeightKey as String: 1920,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]])
+        guard writer.canAdd(input) else { throw iOSLivePhotoError.cannotExport }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? iOSLivePhotoError.cannotExport }
+        writer.startSession(atSourceTime: .zero)
+        defer { if writer.status == .writing { writer.cancelWriting() } }
+        guard let pool = adaptor.pixelBufferPool else { throw iOSLivePhotoError.cannotExport }
+        let context = CIContext(options: [.cacheIntermediates: false])
+        let canvas = CGRect(x: 0, y: 0, width: 1080, height: 1920)
+        // The track transform uses top-left coordinates, Core Image uses bottom-left.
+        let transformCI = CGAffineTransform(scaleX: 1, y: -1).translatedBy(x: 0, y: -size.height)
+            .concatenating(fitted).concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 1920))
+        var (reader, frames) = try openReader()
+        defer { reader.cancelReading() }
+        var current = frames.copyNextSampleBuffer()
+        var next = frames.copyNextSampleBuffer()
+        var previousOffset = -1.0
+        // Compare the local source frame interval with the actual sampling step.
+        // Fitting a clip to a small window can skip several source frames per output.
+        let actionLength = min(selected.duration.seconds, wallpaperDuration.seconds * speed)
+        let samplingStep = motionWindow.map {
+            actionLength / Double(max(1, $0.upperBound - $0.lowerBound))
+        } ?? (speed / Double(wallpaperDuration.timescale))
+        for index in 0..<wallpaperDuration.value {
+            try Task.checkCancellation()
+            let pts = CMTime(value: index, timescale: wallpaperDuration.timescale)
+            let offset: Double
+            if let window = motionWindow {
+                // Map the action once into the visible frames, holding both endpoints.
+                offset = WallpaperTiming.sourceOffset(frame: Int(index), window: window, length: actionLength)
+            } else {
+                offset = (pts.seconds * speed).truncatingRemainder(dividingBy: selected.duration.seconds)
+            }
+            if offset < previousOffset {
+                reader.cancelReading()
+                (reader, frames) = try openReader()
+                current = frames.copyNextSampleBuffer()
+                next = frames.copyNextSampleBuffer()
+            }
+            previousOffset = offset
+            let time = selected.start.seconds + offset
+            while let candidate = next, candidate.presentationTimeStamp.seconds <= time + 0.000001 {
+                current = candidate
+                next = frames.copyNextSampleBuffer()
+            }
+            guard reader.status != .failed, let current, let image = current.imageBuffer else {
+                throw reader.error ?? iOSLivePhotoError.cannotExport
+            }
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing, ContinuousClock.now < deadline else {
+                    throw writer.error ?? iOSLivePhotoError.cannotExport
+                }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            try autoreleasepool {
+                var pixel: CVPixelBuffer?
+                guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixel) == kCVReturnSuccess,
+                      let pixel else { throw iOSLivePhotoError.cannotExport }
+                var frame = CIImage(cvPixelBuffer: image)
+                if let next, let following = next.imageBuffer {
+                    let interval = next.presentationTimeStamp.seconds - current.presentationTimeStamp.seconds
+                    if interval > samplingStep + 0.00001, interval < 0.1 {
+                        let weight = (time - current.presentationTimeStamp.seconds) / interval
+                        if weight > 0.001 && weight < 1 {
+                            frame = frame.applyingFilter("CIDissolveTransition", parameters: [
+                                kCIInputTargetImageKey: CIImage(cvPixelBuffer: following), kCIInputTimeKey: weight])
+                        }
+                    }
+                }
+                var rendered = frame.transformed(by: transformCI)
+                if calibration {
+                    let label = String(format: "#%03d  +%04d ms", Int(index), Int((offset * 1000).rounded()))
+                    guard let text = CIFilter(name: "CITextImageGenerator", parameters: [
+                        "inputText": label, "inputFontName": "Menlo-Bold", "inputFontSize": 82.0
+                    ])?.outputImage else { throw iOSLivePhotoError.cannotExport }
+                    let plate = CIImage(color: .white).cropped(to: CGRect(x: 110, y: 860, width: 860, height: 200))
+                    let mark = text.transformed(by: CGAffineTransform(translationX: 540 - text.extent.midX,
+                                                                      y: 960 - text.extent.midY))
+                    rendered = mark.composited(over: plate).composited(over: rendered)
+                }
+                context.render(rendered, to: pixel, bounds: canvas,
+                               colorSpace: CGColorSpaceCreateDeviceRGB())
+                guard adaptor.append(pixel, withPresentationTime: pts) else {
+                    throw writer.error ?? iOSLivePhotoError.cannotExport
+                }
+            }
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: wallpaperDuration)
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? iOSLivePhotoError.cannotExport }
     }
 
     func saveToPhotoLibrary(_ resources: iOSLivePhotoResources) async throws {
@@ -172,7 +295,7 @@ final class LivePhotoWriter: @unchecked Sendable {
         }
     }
 
-    private func exportVideo(asset: AVAsset, timeRange: CMTimeRange, identifier: String, outputURL: URL, mode: LivePhotoExportMode) async throws {
+    private func exportVideo(asset: AVAsset, timeRange: CMTimeRange, identifier: String, outputURL: URL, mode: LivePhotoExportMode, timing: WallpaperTiming? = nil) async throws {
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
             throw iOSLivePhotoError.cannotExport
         }
@@ -265,7 +388,8 @@ final class LivePhotoWriter: @unchecked Sendable {
             reader: reader,
             writer: writer,
             tracks: [(videoOutput, videoInput)] + (audioOutput.flatMap { output in audioInput.map { (output, $0) } }.map { [$0] } ?? []) + wallpaperMetadataPairs,
-            metadataEnd: mode == .wallpaper ? timeRange.duration : nil
+            metadataEnd: timing?.duration,
+            wallpaperCover: timing?.coverTime
         )
         if wallpaperMetadataReader?.status == .failed {
             throw wallpaperMetadataReader?.error ?? iOSLivePhotoError.cannotExport
@@ -292,7 +416,8 @@ final class LivePhotoWriter: @unchecked Sendable {
         reader: AVAssetReader,
         writer: AVAssetWriter,
         tracks: [(AVAssetReaderTrackOutput, AVAssetWriterInput)],
-        metadataEnd: CMTime? = nil
+        metadataEnd: CMTime? = nil,
+        wallpaperCover: CMTime? = nil
     ) async throws {
         try await withCheckedThrowingContinuation { continuation in
             let group = DispatchGroup()
@@ -300,19 +425,48 @@ final class LivePhotoWriter: @unchecked Sendable {
 
             for (output, input) in tracks {
                 group.enter()
-                var lastMotionSample: CMSampleBuffer?
+                var motionTemplate: CMSampleBuffer?
+                var motionIndex: Int64 = 0
                 input.requestMediaDataWhenReady(on: queue) {
                     while input.isReadyForMoreMediaData {
                         var next = output.copyNextSampleBuffer()
-                        // Preserve the template's 60 Hz cadence; never stretch the still marker.
-                        if next == nil, let previous = lastMotionSample, let metadataEnd {
-                            let step = CMTime(value: 1, timescale: 60)
-                            let timestamp = CMTimeAdd(CMSampleBufferGetPresentationTimeStamp(previous), step)
-                            if CMTimeCompare(CMTimeAdd(timestamp, step), metadataEnd) <= 0 {
-                                var timing = CMSampleTimingInfo(duration: step, presentationTimeStamp: timestamp, decodeTimeStamp: .invalid)
-                                let status = CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: previous, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &next)
-                                if status != noErr {
-                                    writer.cancelWriting()
+                        // The bundled motion samples are identical. Rebuild their timeline
+                        // from zero and keep the separate still marker aligned with the JPEG.
+                        if input.mediaType == .metadata, let metadataEnd {
+                            // Reader emits zero-sample edit events before actual metadata.
+                            // Rebuild timestamps explicitly, including the still marker.
+                            if let original = next {
+                                if original.numSamples == 0 { continue }
+                                if original.totalSampleSize == 144 {
+                                    motionTemplate = original
+                                } else {
+                                    var timing = CMSampleTimingInfo(duration: original.duration,
+                                        presentationTimeStamp: wallpaperCover ?? original.outputPresentationTimeStamp,
+                                        decodeTimeStamp: .invalid)
+                                    guard CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault,
+                                        sampleBuffer: original, sampleTimingEntryCount: 1,
+                                        sampleTimingArray: &timing, sampleBufferOut: &next) == noErr else {
+                                        writer.cancelWriting()
+                                        group.leave()
+                                        return
+                                    }
+                                }
+                            }
+                            if let template = motionTemplate {
+                                let pts = CMTime(value: motionIndex, timescale: metadataEnd.timescale)
+                                next = nil
+                                if pts < metadataEnd {
+                                    var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: metadataEnd.timescale),
+                                        presentationTimeStamp: pts, decodeTimeStamp: .invalid)
+                                    // A timing-only copy retains the template's leading trim.
+                                    var size = template.totalSampleSize
+                                    if CMSampleBufferCreateReady(allocator: kCFAllocatorDefault,
+                                        dataBuffer: template.dataBuffer, formatDescription: template.formatDescription,
+                                        sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+                                        sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &next) != noErr {
+                                        writer.cancelWriting()
+                                    }
+                                    motionIndex += 1
                                 }
                             }
                         }
@@ -320,9 +474,6 @@ final class LivePhotoWriter: @unchecked Sendable {
                             input.markAsFinished()
                             group.leave()
                             return
-                        }
-                        if input.mediaType == .metadata, CMSampleBufferGetTotalSampleSize(sample) == 144 {
-                            lastMotionSample = sample
                         }
                         if !input.append(sample) {
                             reader.cancelReading()
@@ -335,6 +486,7 @@ final class LivePhotoWriter: @unchecked Sendable {
             }
 
             group.notify(queue: queue) {
+                if let metadataEnd, writer.status == .writing { writer.endSession(atSourceTime: metadataEnd) }
                 writer.finishWriting {
                     if writer.status == .completed && reader.status != .failed {
                         continuation.resume()
